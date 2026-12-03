@@ -54,16 +54,17 @@ class TestBlackjackSystem(unittest.TestCase):
         # Test low cards (+1)
         for rank in ['2', '3', '4', '5', '6']:
             self.counter.update_count(Card(rank, '♠'))
-        self.assertEqual(self.counter.running_count, 6)
+        self.assertEqual(self.counter.running_count, 5)
         
         # Test high cards (-1)
         for rank in ['10', 'J', 'Q', 'K', 'A']:
             self.counter.update_count(Card(rank, '♠'))
-        self.assertEqual(self.counter.running_count, 1)  # 6 - 5 = 1
+        self.assertEqual(self.counter.running_count, 0)  # 5 - 5 = 0
         
         # Test true count
+        self.counter.update_count(Card('2', '♠'))
         true_count = self.counter.get_true_count(2.0)
-        self.assertEqual(true_count, 0.5)
+        self.assertEqual(true_count, 0.5)  # running count 1 over 2 decks
     
     def test_blackjack_game(self):
         """Test complete game functionality"""

@@ -49,268 +49,189 @@ def main_menu():
     choice = input(f"{Colors.CYAN}Select option (1-6): {Colors.RESET}").strip()
     return choice
 
+
+COMMANDS = (f"{Colors.GREEN}deal [bet]{Colors.RESET}, {Colors.YELLOW}hit{Colors.RESET}, "
+            f"{Colors.RED}stand{Colors.RESET}, {Colors.BLUE}double{Colors.RESET}, "
+            f"{Colors.PURPLE}split{Colors.RESET}, {Colors.WHITE}status{Colors.RESET}, {Colors.RED}quit{Colors.RESET}")
+
+
 def start_game(num_decks=6, bankroll=1000):
-    os.system('cls')
-    """Start a new game session with balance tracking"""
+    """Start a new game session. The game object owns the bankroll and settles every hand."""
+    clear_screen()
     print(f"\n{Colors.GREEN}Starting {num_decks}-deck game with ${bankroll} bankroll...{Colors.RESET}")
-    
+
     game = BlackjackGame(num_decks=num_decks, starting_bankroll=bankroll)
     stats = StatisticsTracker()
-    current_bet = 0
-    
-    while True:
 
-        # Display current balance
-        
+    while True:
         print(f"{Colors.CYAN}{'=' * 75}{Colors.RESET}")
-        print(f"{Colors.CYAN}Commands:{Colors.RESET} {Colors.GREEN}deal [bet]{Colors.RESET}, {Colors.YELLOW}hit{Colors.RESET}, {Colors.RED}stand{Colors.RESET}, {Colors.BLUE}double{Colors.RESET}, {Colors.PURPLE}split{Colors.RESET}, {Colors.WHITE}status{Colors.RESET}, {Colors.RED}quit{Colors.RESET}")
+        print(f"{Colors.CYAN}Commands:{Colors.RESET} {COMMANDS}")
         print(f"{Colors.CYAN}{'=' * 75}{Colors.RESET}")
         print(f"\n{Colors.BOLD}{Colors.YELLOW}BALANCE: ${game.bankroll:,}{Colors.RESET}")
-        
+
         command = input(f"{Colors.CYAN}Enter command: {Colors.RESET}").strip().lower()
-        
+        in_play = not game.round_over
+
         if command.startswith('deal'):
+            if in_play:
+                print(f"{Colors.RED}❌ Finish the current hand first.{Colors.RESET}")
+                continue
             try:
                 bet = int(command.split()[1]) if len(command.split()) > 1 else 10
-                if bet > game.bankroll:
-                    print(f"{Colors.RED}❌ Insufficient funds! Current balance: ${game.bankroll}{Colors.RESET}")
-                    continue
-                
-                current_bet = bet
-                game.bankroll -= current_bet  # Deduct bet amount
-                
-                # Play hand and track statistics
-                game_state = game.play_round(current_bet)
-                stats.record_hand_start(
-                    true_count=game_state['true_count'],
-                    bet_amount=current_bet,
-                    player_hand=[str(card) for card in game_state['player_hand']],
-                    dealer_upcard=str(game_state['dealer_upcard']),
-                    deck_penetration=game_state['deck_penetration']
-                )
-                
-                display_game_state(game_state)
-                
-            except (ValueError, IndexError):
+            except ValueError:
                 print(f"{Colors.RED}❌ Usage: deal [amount]{Colors.RESET}")
-        
-        elif command == 'hit':
-            if not game.player_hand:
-                print(f"{Colors.RED}❌ No active hand. Use 'deal' first.{Colors.RESET}")
                 continue
-            
-            game_state = game.hit()
+            if bet <= 0 or bet > game.bankroll:
+                print(f"{Colors.RED}❌ Bet must be between $1 and your balance (${game.bankroll}).{Colors.RESET}")
+                continue
+            game_state = game.play_round(bet)
+            stats.record_hand_start(
+                true_count=game_state['true_count'],
+                bet_amount=bet,
+                player_hand=[str(card) for card in game_state['player_hand']],
+                dealer_upcard=str(game_state['dealer_upcard']),
+                deck_penetration=game_state['deck_penetration'],
+            )
+            if game_state['shuffled']:
+                print(f"{Colors.PURPLE}🔀 Cut card reached: new shoe, count reset to 0.{Colors.RESET}")
             display_game_state(game_state)
-            
-            if game_state['player_value'] > 21:
-                print(f"{Colors.RED}💥 BUST! You lose ${current_bet}.{Colors.RESET}")
-                stats.record_hand_result('loss', 0, game_state['player_value'], 0)
-                game.player_hand = []
-                current_bet = 0
-                os.system('cls')
-        
-        elif command == 'stand':
-            if not game.player_hand:
+            if game_state['round_over']:
+                display_final_result(game, stats)
+
+        elif command in ('hit', 'stand', 'double', 'split'):
+            if not in_play:
                 print(f"{Colors.RED}❌ No active hand. Use 'deal' first.{Colors.RESET}")
                 continue
-            
-            game_state = game.stand()
-            winnings = display_final_result(game, game_state, stats, current_bet)
-            game.player_hand = []
-            current_bet = 0
-        
-        elif command == 'double':
-            if not game.player_hand:
-                print(f"{Colors.RED}❌ No active hand. Use 'deal' first.{Colors.RESET}")
-                continue
-            
-            if current_bet * 2 > game.bankroll:
-                print(f"{Colors.RED}❌ Insufficient funds to double down!{Colors.RESET}")
-                continue
-            
-            # Double the bet and take one card
-            additional_bet = current_bet
-            current_bet *= 2
-            game.bankroll -= additional_bet
-            
-            print(f"{Colors.YELLOW}🎯 DOUBLING DOWN! Additional bet: ${additional_bet}{Colors.RESET}")
-            
-            game_state = game.double_down()
-            display_game_state(game_state)
-            
-            # Automatically stand after doubling
-            game_state = game.stand()
-            winnings = display_final_result(game, game_state, stats, current_bet, doubled=True)
-            game.player_hand = []
-            current_bet = 0
-        
-        elif command == 'split':
-            if not game.player_hand or len(game.player_hand) != 2:
-                print(f"{Colors.RED}❌ Cannot split - need exactly 2 cards.{Colors.RESET}")
-                continue
-            
-            if game.player_hand[0].rank != game.player_hand[1].rank:
-                print(f"{Colors.RED}❌ Cannot split - cards must be same rank.{Colors.RESET}")
-                continue
-            
-            if current_bet > game.bankroll:
-                print(f"{Colors.RED}❌ Insufficient funds to split!{Colors.RESET}")
-                continue
-            
-            # Handle split functionality
-            print(f"{Colors.PURPLE}🔄 SPLITTING PAIR!{Colors.RESET}")
-            split_results = game.split_pair(current_bet)
-            
-            for i, (hand, result) in enumerate(split_results):
-                print(f"\n{Colors.CYAN}Hand {i+1}:{Colors.RESET}")
-                winnings = display_split_result(game, hand, result, stats, current_bet)
-            
-            game.player_hand = []
-            current_bet = 0
-        
+            if command == 'hit':
+                game_state = game.hit()
+                display_game_state(game_state)
+            elif command == 'stand':
+                game.stand()
+            elif command == 'double':
+                if not game.can_double():
+                    print(f"{Colors.RED}❌ You can only double on two cards, with enough balance.{Colors.RESET}")
+                    continue
+                print(f"{Colors.YELLOW}🎯 DOUBLING DOWN! Additional bet: ${game.current_bet}{Colors.RESET}")
+                game.double_down()
+            else:
+                if not game.can_split():
+                    print(f"{Colors.RED}❌ You can only split two cards of equal value, with enough balance.{Colors.RESET}")
+                    continue
+                print(f"{Colors.PURPLE}🔄 SPLITTING! Each hand is played by basic strategy.{Colors.RESET}")
+                game.split_pair()
+            if game.round_over:
+                display_final_result(game, stats)
+
         elif command == 'status':
             display_status(game, stats)
-        
+
         elif command == 'quit':
             print(f"\n{Colors.GREEN}💰 Final balance: ${game.bankroll:,}{Colors.RESET}")
             stats.save_session()
             print(f"{Colors.CYAN}👋 Thanks for playing!{Colors.RESET}")
             break
-        
+
         else:
-            print(f"{Colors.RED}❓ Commands:{Colors.RESET} {Colors.GREEN}deal [bet]{Colors.RESET}, {Colors.YELLOW}hit{Colors.RESET}, {Colors.RED}stand{Colors.RESET}, {Colors.BLUE}double{Colors.RESET}, {Colors.PURPLE}split{Colors.RESET}, {Colors.WHITE}status{Colors.RESET}, {Colors.RED}quit{Colors.RESET}")
+            print(f"{Colors.RED}❓ Commands:{Colors.RESET} {COMMANDS}")
+
+
+def clear_screen():
+    os.system('cls' if os.name == 'nt' else 'clear')
+
 
 def display_colored_card(card):
     """Display card with colored suit"""
     card_str = str(card)
-    # Red for hearts and diamonds
     if '♥' in card_str or '♦' in card_str:
-        return f"\033[91m{card_str}\033[0m"  # Red
-    else:
-        return card_str  # Default color
+        return f"\033[91m{card_str}\033[0m"
+    return card_str
+
+
+ADVICE_COLORS = {'HIT': Colors.GREEN, 'STAND': Colors.RED, 'DOUBLE': Colors.BLUE, 'SPLIT': Colors.PURPLE}
+
+
+def colour_action(text):
+    for key, colour in ADVICE_COLORS.items():
+        if key in text:
+            return f"{colour}{text}{Colors.RESET}"
+    return text
+
 
 def display_game_state(game_state):
-    """Display current game state with colors and formatted cards"""
-    print(f"\n> {Colors.BLUE}YOUR HAND:{Colors.RESET} ", end="")
-    for card in game_state['player_hand']:
-        if card != '??':  # Don't color hidden cards
-            print(f"{display_colored_card(card)}", end=" ")
-    print(f"{Colors.BLUE}={Colors.RESET} {game_state['player_value']}")
-    
-    print(f"> {Colors.BLUE}DEALER:{Colors.RESET} {display_colored_card(game_state['dealer_upcard'])} {Colors.BLUE}={Colors.RESET} {game_state['dealer_value']}")
-    print(f"> {Colors.BLUE}COUNT:{Colors.RESET} Running{Colors.BLUE} = {Colors.RESET}{game_state['running_count']} {Colors.BLUE}|{Colors.RESET} True{Colors.BLUE} = {Colors.RESET}{game_state['true_count']}")
-    
-    # Color the advice
-    advice = game_state['basic_strategy_advice']
-    if 'HIT' in advice:
-        advice_colored = f"{Colors.GREEN}{advice}{Colors.RESET}"
-    elif 'STAND' in advice:
-        advice_colored = f"{Colors.RED}{advice}{Colors.RESET}"
-    elif 'DOUBLE' in advice:
-        advice_colored = f"{Colors.BLUE}{advice}{Colors.RESET}"
-    elif 'SPLIT' in advice:
-        advice_colored = f"{Colors.PURPLE}{advice}{Colors.RESET}"
-    else:
-        advice_colored = advice
-    
-    print(f"> {Colors.BLUE}ADVICE:{Colors.RESET} {advice_colored}")
-    if game_state['player_bust_probability']>=50:
-        print(f"> {Colors.BLUE}BUST CHANCE:{Colors.RESET} {Colors.RED}{game_state['player_bust_probability']}%{Colors.RESET} if you hit")
-    elif game_state['player_bust_probability']<50:
-        print(f"> {Colors.BLUE}BUST CHANCE:{Colors.RESET} {Colors.GREEN}{game_state['player_bust_probability']}%{Colors.RESET} if you hit")
+    """Show the hands, the count, and the exact EV of every legal action."""
+    soft = " (soft)" if game_state.get('player_soft') and game_state['player_value'] < 21 else ""
+    print(f"\n> {Colors.BLUE}YOUR HAND:{Colors.RESET} "
+          + " ".join(display_colored_card(c) for c in game_state['player_hand'])
+          + f" {Colors.BLUE}={Colors.RESET} {game_state['player_value']}{soft}")
+    print(f"> {Colors.BLUE}DEALER:{Colors.RESET} {display_colored_card(game_state['dealer_upcard'])} ??")
+    print(f"> {Colors.BLUE}COUNT:{Colors.RESET} Running{Colors.BLUE} = {Colors.RESET}{game_state['running_count']} "
+          f"{Colors.BLUE}|{Colors.RESET} True{Colors.BLUE} = {Colors.RESET}{game_state['true_count']} "
+          f"{Colors.BLUE}|{Colors.RESET} Shoe {game_state['deck_penetration']}% dealt")
+    print(f"> {Colors.BLUE}NEXT BET:{Colors.RESET} {game_state['betting_advice']}")
 
-def display_final_result(game, game_state, stats, current_bet, doubled=False):
-    """Display final hand result with balance update"""
-    player_value = game_state['player_value']
+    if game_state['round_over'] or not game_state['ev']:
+        return
+
+    if game_state['insurance_ev'] is not None:
+        ins = game_state['insurance_ev']
+        verdict = f"{Colors.GREEN}TAKE IT{Colors.RESET}" if ins > 0 else f"{Colors.RED}decline{Colors.RESET}"
+        print(f"> {Colors.BLUE}INSURANCE:{Colors.RESET} EV {ins * 100:+.1f}% of the side bet: {verdict} "
+              f"(dealer checked: no blackjack)")
+
+    chart = game_state['basic_strategy_advice']
+    best = game_state['best_action']
+    print(f"> {Colors.BLUE}CHART SAYS:{Colors.RESET} {colour_action(chart)}")
+    evs = "  ".join(f"{name} {value * 100:+.1f}%" for name, value in
+                    sorted(game_state['ev'].items(), key=lambda kv: -kv[1]))
+    print(f"> {Colors.BLUE}EXACT EV:{Colors.RESET} {evs}   (per unit bet, for this exact shoe)")
+    if not chart.startswith(best.split()[0][:4]):
+        print(f"> {Colors.YELLOW}Composition-dependent deviation: for these exact cards, {best} is better.{Colors.RESET}")
+    bust = game_state['player_bust_probability']
+    colour = Colors.RED if bust >= 50 else Colors.GREEN
+    print(f"> {Colors.BLUE}BUST CHANCE:{Colors.RESET} {colour}{bust}%{Colors.RESET} if you hit "
+          f"{Colors.BLUE}|{Colors.RESET} dealer busts {game_state['dealer_bust_probability']}%")
+
+
+OUTCOME_TEXT = {
+    'blackjack': (Colors.GREEN, "BLACKJACK! Paid 3:2"),
+    'win': (Colors.GREEN, "You win"),
+    'push': (Colors.YELLOW, "Push"),
+    'loss': (Colors.RED, "Dealer wins"),
+    'bust': (Colors.RED, "Bust"),
+}
+
+
+def display_final_result(game, stats):
+    """Show both hands, settle every player hand, and record it."""
     dealer_value = game.prob_calc.calculate_hand_value(game.dealer_hand)
     print(f"\n{Colors.CYAN}{'=' * 75}{Colors.RESET}")
     print(f"\n  {Colors.BOLD}FINAL RESULTS:{Colors.RESET}\n")
-    print("Your hand: ", end="")
-    for card in game_state['player_hand']:
-        print(f"{display_colored_card(card)}", end=" ")
-    print(f"= {player_value}")
-    
-    print("Dealer hand: ", end="")
-    for card in game.dealer_hand:
-        print(f"{display_colored_card(card)}", end=" ")
-    print(f"= {dealer_value}\n")
-    
-    # Calculate winnings
-    multiplier = 2.5 if doubled else 2  # Double down pays 2:1, normal pays 1:1
-    blackjack_multiplier = 2.5  # Blackjack pays 3:2 (1.5:1 + original bet)
-    
-    if player_value > 21:
-        result = "loss"
-        winnings = 0
-        print(f"{Colors.RED}> You busted! You lose ${current_bet}.{Colors.RESET}")
-        
-        
-    elif dealer_value > 21:
-        result = "win"
-        # Check for blackjack
-        if game_state.get('is_blackjack', False):
-            winnings = int(current_bet * 1.5) + current_bet  # 3:2 payout
-            print(f"{Colors.GREEN}> BLACKJACK! Dealer busted! You win ${winnings}!{Colors.RESET}")
-        else:
-            winnings = int(current_bet * multiplier)
-            print(f"{Colors.GREEN}> Dealer busted! You win ${winnings}!{Colors.RESET}")
-            
-        
-    elif player_value > dealer_value:
-        result = "win"
-        # Check for blackjack
-        if game_state.get('is_blackjack', False):
-            winnings = int(current_bet * 1.5) + current_bet  # 3:2 payout
-            print(f"{Colors.GREEN}> BLACKJACK! You win ${winnings}!{Colors.RESET}")
-        else:
-            winnings = int(current_bet * multiplier)
-            print(f"{Colors.GREEN}> You win ${winnings}!{Colors.RESET}")
-        
-    elif player_value < dealer_value:
-        result = "loss"
-        winnings = 0
-        print(f"{Colors.RED}> Dealer wins. You lose ${current_bet}.{Colors.RESET}")
-        
-    else:
-        result = "push"
-        winnings = current_bet
-        print(f"{Colors.YELLOW}> Push! You get your ${current_bet} back.{Colors.RESET}")
-    
-    # Update bankroll
-    old_bankroll = game.bankroll
-    if result == 'win':
-        game.bankroll += winnings
-    elif result == 'push':
-        game.bankroll += winnings  # Get bet back
-    
-    #print(f"{Colors.BOLD}{Colors.YELLOW}BALANCE UPDATE: ${old_bankroll:,} → ${game.bankroll:,}{Colors.RESET}")
+    print("Dealer hand: " + " ".join(display_colored_card(c) for c in game.dealer_hand)
+          + f" = {dealer_value}" + (" (blackjack)" if len(game.dealer_hand) == 2 and dealer_value == 21 else ""))
+    for i, r in enumerate(game.results):
+        label = f"Hand {i + 1}" if len(game.results) > 1 else "Your hand"
+        print(f"{label}: " + " ".join(display_colored_card(c) for c in r['hand']) + f" = {r['value']}"
+              + ("  (doubled)" if r['stake'] > game.base_bet else ""))
+        colour, text = OUTCOME_TEXT[r['outcome']]
+        money = f"+${r['net']:g}" if r['net'] > 0 else (f"-${-r['net']:g}" if r['net'] < 0 else "$0")
+        print(f"{colour}> {text}: {money}{Colors.RESET}")
+        record_result(stats, r)
+    net = sum(r['net'] for r in game.results)
+    print(f"\n{Colors.BOLD}Round: {'+' if net >= 0 else '-'}${abs(net):g}   Balance: ${game.bankroll:,}{Colors.RESET}")
     input(f"{Colors.CYAN}{'=' * 75}{Colors.RESET}")
-    stats.record_hand_result(result, winnings, player_value, dealer_value)
-    os.system('cls')
-    return winnings
-    
+    clear_screen()
 
-def display_split_result(game, hand, result, stats, original_bet):
-    """Display split hand result"""
-    hand_value = game.prob_calc.calculate_hand_value(hand)
-    
-    print("Your split hand: ", end="")
-    for card in hand:
-        print(f"{display_colored_card(card)}", end=" ")
-    print(f"= {hand_value}")
-    
-    if result['outcome'] == 'win':
-        winnings = original_bet * 2
-        print(f"{Colors.GREEN}🎉 Split hand wins! You win ${winnings}{Colors.RESET}")
-    elif result['outcome'] == 'loss':
-        winnings = 0
-        print(f"{Colors.RED}😞 Split hand loses.{Colors.RESET}")
+
+def record_result(stats, result):
+    """Map a settled hand onto the tracker (amount_won is profit; a loss costs the stake)."""
+    stats.current_hand['bet_amount'] = result['stake']
+    if result['net'] > 0:
+        stats.record_hand_result('win', result['net'], result['value'], result['dealer_value'])
+    elif result['net'] < 0:
+        stats.record_hand_result('loss', 0, result['value'], result['dealer_value'])
     else:
-        winnings = original_bet
-        print(f"{Colors.YELLOW}🤝 Split hand pushes. You get ${original_bet} back{Colors.RESET}")
-    
-    stats.record_hand_result(result['outcome'], winnings, hand_value, result['dealer_value'])
-    return winnings
+        stats.record_hand_result('push', 0, result['value'], result['dealer_value'])
+
 
 def display_status(game, stats):
     """Display game status and statistics"""

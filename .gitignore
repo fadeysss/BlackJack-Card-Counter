@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+data/
+session_data.json
+*.egg-info/
+.pytest_cache/
